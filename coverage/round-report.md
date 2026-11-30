@@ -57,6 +57,7 @@ summary.json / summary.md / index.html
 | `php-coverage-all.txt` | `coverage-report --source=all` | 黑盒 + 单测合并口径 |
 | `js-coverage.txt` | `frontend-coverage-report --round <轮次>` | 需含 `合计 xx.xx% (覆盖数/总数)` |
 | `unit-results.txt` | `phpunit` 输出 | 单测执行结果；失败计入本轮退出码 |
+| `unit-results.xml` / `unit-results.json` | `phpunit --log-junit` + `lib/unit-results.php` | 单测用例明细与计数；单独展示，不进入 `layers` / `totals` |
 | `php-coverage/` / `php-coverage-unit/` / `php-coverage-all/` / `js-coverage/` | HTML 报告目录 | 报告内入口；缺失时按钮不显示或 404 |
 | `php-uncovered.txt` / `js-uncovered.txt` | 未覆盖行文本 | 生成下一轮建议 |
 | `frontend-meta.json` | 运行信息副本（可选） | `run_dir/meta.json` 的归档副本 |
@@ -159,6 +160,18 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
     "not_run": 0,
     "pass_rate": 97.41,
     "issues": []
+  },
+  "unit": {
+    "name": "单元",
+    "available": true,
+    "total": 33,
+    "passed": 33,
+    "failed": 0,
+    "not_run": 0,
+    "pass_rate": 100,
+    "cases": [
+      {"layer": "unit", "name": "DemoEntityLifecycleTest::test_create_initializes_system_fields_before_commit", "status": "passed"}
+    ]
   },
   "layers": {
     "frontend": {
@@ -268,7 +281,7 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
 说明：
 
 - `pass_rate` 与 `percent` 都是 **0–100 的百分数**，不是 0–1 小数；`coverage_delta` 是百分点差（`+2.35` 表示提高 2.35 个百分点）。
-- `totals.total` 是三层用例总数；未执行用例计入总数，所以通过率 = `passed / total`。
+- `totals.total` 是三层用例总数；未执行用例计入总数，所以通过率 = `passed / total`。单元测试单独放在 `unit` 字段，不进入 `totals`：单测是 PHPUnit 的测试方法，与黑盒用例不是同一口径，混算会改变黑盒全量通过率的分母。没有单测配置或未执行时 `unit` 为 `null`。
 - `layers` 的三层都要有 `name`、`available`、`passed`、`total`、`cases`；`cases` 内每条要有 `layer`、`name`、`status`。缺失层由报告补一条 `synthetic` 的 1 条未执行用例。
 - `page_first` 与 `data_check` 的 `violations` 是未达标的用例清单；`compliant` 为 false 时，严格模式会让报告失败。
 - `design_check` 记录设计元数据审计结果；`modules` 是有系统 / 模块分类的用例分布，`unclassified_cases` 是未填写两级分类的用例数。
@@ -300,7 +313,7 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
 
 **轮次从编写用例阶段就存在**：执行 `round-status start` 后，即使还没跑任何测试，8080 也会出现「编写用例中」的卡片；执行 `run-all` 后状态、分层计数、覆盖率和当前步骤持续更新，直到 `done` / `failed`。不需要等报告生成完才看到记录。
 
-**轮次卡片的信息分组**：第一行是轮次标识、状态、名称与时间；第二行是 PHP 黑盒 / 单测 / 合计与 JS 覆盖率（含增量）；第三行是用例通过率与前端 / 接口 / CLI 分层计数；第四行是审计结论。检查点统计在展开后的面板、模块浏览器与全量报告中显示。失败原因、覆盖口径、流程文件与运行目录等排查信息默认收进「失败摘要」折叠或 info 说明图标，点击后展开；信息位置与所属区块保持不变。
+**轮次卡片的信息分组**：第一行是轮次标识、状态、名称与时间；第二行是 PHP 黑盒 / 单测 / 合计与 JS 覆盖率（含增量）；第三行是用例通过率，以及前端 / 接口 / CLI 分层计数与单独列出的「单元用例 N/N」（不计入全量通过率）；第四行是审计结论。检查点统计在展开后的面板、模块浏览器与全量报告中显示。失败原因、覆盖口径、流程文件与运行目录等排查信息默认收进「失败摘要」折叠或 info 说明图标，点击后展开；信息位置与所属区块保持不变。
 
 打开「用例」时展示**系统 / 模块浏览器**：左侧是一级系统与二级模块树（显示通过数 / 总数、失败数，可折叠、可点击筛选），右侧是当前系统或模块的用例列表；选中一级系统会聚合其下所有模块，选中「全部用例」则显示整轮。每条用例显示所属系统 / 模块、层、操作步骤，有设计元数据的显示编号 / 设计方法 / 测试单元 / 测试点；检查点逐条一行显示「检查点：名称（期望 X / 实际 Y） · 状态」，未通过的检查点标红，失败或未执行项按「期望 → 检查点 → 实际」的顺序排列；`expected` / `actual` 说明整体页面 / 流程结果，检查点说明按钮文字、数字变化、列表数据、字段值等细粒度对比。接口 / CLI 用例显示 `via_page` 或不可达原因；写数据用例显示「落库已校验 / 未校验」，设计元数据异常单独提示。未填写系统 / 模块的用例归入「未归类 / 未分模块」。旧运行目录没有 `summary.json` 时，回退为 `meta.json` 的前端步骤与前端覆盖率，不显示全量用例按钮。
 

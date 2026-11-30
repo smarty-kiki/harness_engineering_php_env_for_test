@@ -114,6 +114,7 @@ coverage-report --help                            # 查看全部参数
 ### 3.1 黑盒 / 单测 / 合计
 
 - 采集事件带 `source` 字段：页面 / API / CLI / 队列是 `blackbox`，单测是 `unit`。`coverage-report --source=<blackbox|unit|all>` 决定汇总哪一类，默认 `blackbox`，报告开头会打印本次口径。
+- 单测的用例计数（「单元用例 N/N」）在 8080 卡片与轮次报告里单独列出，不并入黑盒全量通过率；单测失败仍会让本轮失败。
 - 单测阶段由 `run-all.sh` 触发：项目存在 `phpunit.xml` 或 `tests/unit/` 时，在 CLI 层之后执行 `phpunit`（环境变量 `HARNESS_COVERAGE_SOURCE=unit`），单测失败计入本轮退出码。
 - 单测模式下采集器会放行 `phpunit` 并跳过 CLI 脚本位置过滤（否则 `/usr/bin/phpunit` 会被当成系统工具挡掉）；黑盒模式下这些过滤保持不变。
 - 轮次目录分别生成 `php-coverage-business.txt`（黑盒）、`php-coverage-unit.txt`（单测）、`php-coverage-all.txt`（合计），HTML 分别在 `php-coverage/`、`php-coverage-unit/`、`php-coverage-all/`；轮次报告与 8080 卡片同时展示三个数字，并链接到三份 HTML。

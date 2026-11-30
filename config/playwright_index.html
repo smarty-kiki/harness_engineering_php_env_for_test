@@ -945,6 +945,8 @@
     }
 
     function numberValue(value) {
+        // null / undefined / 空串不是 0：覆盖率为空时不能显示成 0.00 或 +0.00pp
+        if (value === null || value === undefined || value === '' || value === false) { return null; }
         var number = Number(value);
         return isFinite(number) ? number : null;
     }
@@ -998,7 +1000,7 @@
 
     function layerChips(status) {
         var layers = status.layers || {};
-        return ['frontend', 'api', 'cli'].map(function (key) {
+        var chips = ['frontend', 'api', 'cli'].map(function (key) {
             var layer = layers[key] || {};
             var state = layer.state || 'pending';
             var failed = numberValue(layer.failed) || 0;
@@ -1007,7 +1009,20 @@
                 + ' <strong>' + esc(layerCountText(layer)) + '</strong>'
                 + (failed ? '<em>失败 ' + failed + '</em>' : '')
                 + '</span>';
-        }).join('');
+        });
+
+        // 单元测试单独展示，不计入黑盒全量通过率
+        var unit = status.unit;
+
+        if (unit && (numberValue(unit.total) || 0) > 0) {
+            var unitFailed = numberValue(unit.failed) || 0;
+            chips.push('<span class="layer-chip ' + (unitFailed ? 'failed' : 'done') + '" title="PHPUnit 单元测试，单独统计，不计入黑盒全量通过率">'
+                + '单元用例 <strong>' + esc((numberValue(unit.passed) || 0) + '/' + numberValue(unit.total)) + '</strong>'
+                + (unitFailed ? '<em>失败 ' + unitFailed + '</em>' : '')
+                + '</span>');
+        }
+
+        return chips.join('');
     }
 
     function coverageBadges(status) {
@@ -1029,6 +1044,9 @@
 
         if (coverage.js) {
             badges.push('<span title="本轮全部 Playwright 页面流程合并后的 JS 行覆盖率">JS ' + esc(pctText(coverage.js.percent)) + '</span>');
+        } else if (coverage.php_business) {
+            // 覆盖率已经统计但 JS 为空：保留位置并说明原因，避免看起来像被删掉
+            badges.push('<span class="badge dim" title="本轮没有前端 JS 覆盖率数据：项目没有可统计的业务前端 JS，或本轮没有执行 Playwright 页面流程">JS 无数据</span>');
         }
 
         var delta = status.coverage_delta;
@@ -1717,6 +1735,7 @@
                     round_id: summary.round_id || item.run.name,
                     state: 'done',
                     layers: summary.layers,
+                    unit: summary.unit,
                     totals: summary.totals,
                     coverage: summary.coverage,
                     coverage_scope: summary.coverage_scope,

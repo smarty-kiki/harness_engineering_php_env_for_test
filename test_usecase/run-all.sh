@@ -425,7 +425,7 @@ if [ -f "$PROJECT/phpunit.xml" ] || [ -d "$PROJECT/tests/unit" ]; then
         echo "== 单元测试 =="
         round_update --state unit --message "执行单元测试"
 
-        UNIT_CMD=(phpunit --do-not-cache-result)
+        UNIT_CMD=(phpunit --do-not-cache-result --log-junit "$ROUND_DIR/unit-results.xml")
         if [ ! -f "$PROJECT/phpunit.xml" ]; then
             UNIT_CMD+=(--bootstrap tests/unit/bootstrap.php tests/unit)
         fi
@@ -434,6 +434,28 @@ if [ -f "$PROJECT/phpunit.xml" ] || [ -d "$PROJECT/tests/unit" ]; then
         UNIT_STATUS=$?
         echo "单测退出码：$UNIT_STATUS"
         tail -6 "$ROUND_DIR/unit-results.txt" 2>/dev/null || true
+
+        # 把 JUnit 结果转成用例格式并回写计数：单测计数单独展示，不进入黑盒全量通过率
+        if [ -f "$ROUND_DIR/unit-results.xml" ]; then
+            php "$SUITE/lib/unit-results.php" "$ROUND_DIR/unit-results.xml" "$ROUND_DIR/unit-results.json" || true
+        fi
+
+        if [ -f "$ROUND_DIR/unit-results.json" ]; then
+            UNIT_COUNTS=$(node -e '
+                const fs = require("fs");
+                try {
+                    const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                    process.stdout.write([data.total || 0, data.passed || 0, data.failed || 0, data.not_run || 0].join(" "));
+                } catch {
+                    process.stdout.write("");
+                }
+            ' "$ROUND_DIR/unit-results.json" 2>/dev/null || echo "")
+
+            if [ -n "$UNIT_COUNTS" ]; then
+                read -r UNIT_TOTAL UNIT_PASSED UNIT_FAILED UNIT_NOT_RUN <<< "$UNIT_COUNTS"
+                round_update --unit-total "$UNIT_TOTAL" --unit-passed "$UNIT_PASSED" --unit-failed "$UNIT_FAILED" --unit-not-run "$UNIT_NOT_RUN"
+            fi
+        fi
     fi
 else
     echo "== 未配置单元测试（tests/unit 或 phpunit.xml 不存在），跳过 =="
@@ -550,6 +572,9 @@ const line = (name, layer) => `${name} ${layer.passed}/${layer.total}（${layer.
 console.log(line('前端：', summary.layers.frontend));
 console.log(line('接口：', summary.layers.api));
 console.log(line('CLI ：', summary.layers.cli));
+if (summary.unit) {
+    console.log(`单元：${summary.unit.passed}/${summary.unit.total}（${summary.unit.pass_rate.toFixed(2)}%），失败 ${summary.unit.failed}，跳过 ${summary.unit.not_run}（单独统计，不计入全量）`);
+}
 console.log(`全量：${summary.totals.passed}/${summary.totals.total}（${summary.totals.pass_rate.toFixed(2)}%），失败 ${summary.totals.failed}，未执行 ${summary.totals.not_run}`);
 const pct = (value) => value ? value.percent.toFixed(2) + '%' : '—';
 console.log(`覆盖率：PHP 黑盒 ${pct(summary.coverage.php_business)} / 单测 ${pct(summary.coverage.php_unit)} / 合计 ${pct(summary.coverage.php_all)} / JS ${pct(summary.coverage.js)}`);

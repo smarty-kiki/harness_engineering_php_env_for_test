@@ -167,6 +167,31 @@ function update(options) {
     }
   }
 
+  // 单元测试计数：单独展示，不并入 layers / totals（黑盒全量通过率）
+  const unitFields = {
+    'unit-total': 'total',
+    'unit-passed': 'passed',
+    'unit-failed': 'failed',
+    'unit-not-run': 'not_run',
+  };
+
+  for (const [optionName, field] of Object.entries(unitFields)) {
+    if (options[optionName] !== undefined) {
+      patch.unit = Object.assign({}, patch.unit, { [field]: numberOption(options, optionName) });
+    }
+  }
+
+  if (patch.unit && patch.unit.total !== undefined) {
+    const unitTotal = patch.unit.total || 0;
+    const unitPassed = patch.unit.passed || 0;
+    const unitFailed = patch.unit.failed || 0;
+
+    patch.unit = Object.assign({ name: '单元', available: true }, patch.unit, {
+      pass_rate: unitTotal > 0 ? Math.round(unitPassed / unitTotal * 10000) / 100 : 0,
+      state: unitFailed > 0 ? 'failed' : 'done',
+    });
+  }
+
   if (layer) {
     const layerPatch = {};
 

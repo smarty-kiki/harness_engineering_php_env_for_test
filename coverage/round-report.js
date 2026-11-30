@@ -198,6 +198,35 @@ function normalizeLayer(name, data) {
   };
 }
 
+// 单元测试结果单独汇总：不进 layers / totals，避免改变黑盒全量通过率的分母。
+function unitResults() {
+  const data = readJson(path.join(roundDir, 'unit-results.json'), null);
+
+  if (!data || !Array.isArray(data.cases) || data.cases.length === 0) {
+    return null;
+  }
+
+  const cases = data.cases.map((item) => ({
+    layer: 'unit',
+    ...item,
+    status: item.status || 'failed',
+  }));
+  const passed = cases.filter((item) => item.status === 'passed').length;
+  const failed = cases.filter((item) => item.status === 'failed').length;
+  const notRun = cases.filter((item) => item.status === 'not_run').length;
+
+  return {
+    name: '单元',
+    available: true,
+    total: cases.length,
+    passed,
+    failed,
+    not_run: notRun,
+    pass_rate: pct(passed, cases.length),
+    cases,
+  };
+}
+
 function frontendFromMeta(meta) {
   if (!meta || !Array.isArray(meta.steps)) { return null; }
 
@@ -538,10 +567,22 @@ function renderHtml(summary) {
         <div class="metric-value">${fmtPct(layer.pass_rate)}</div>
         <div class="metric-sub">${layer.passed}/${layer.total} 通过${layer.not_run ? ' · ' + layer.not_run + ' 未执行' : ''}</div>
       </div>`).join('');
+  const unitRow = summary.unit ? `
+      <div class="metric">
+        <div class="metric-label">单元测试（单独统计）</div>
+        <div class="metric-value ${summary.unit.failed || summary.unit.not_run ? 'err' : 'ok'}">${fmtPct(summary.unit.pass_rate)}</div>
+        <div class="metric-sub">${summary.unit.passed}/${summary.unit.total} 通过${summary.unit.failed ? ' · 失败 ' + summary.unit.failed : ''}${summary.unit.not_run ? ' · 跳过 ' + summary.unit.not_run : ''} · 不计入全量</div>
+      </div>` : '';
 
   const failures = summary.totals.issues;
   const checkpoints = summary.checkpoints || checkpointAudit(summary.layers);
-  const failureRows = failures.length ? failures.map((item) => {
+  const unitFailures = summary.unit
+    ? summary.unit.cases
+      .filter((item) => item.status !== 'passed')
+      .map((item) => Object.assign({}, item, { layer: '单元', system: '单元测试', module: 'PHPUnit' }))
+    : [];
+  const failureCases = [...failures, ...unitFailures];
+  const failureRows = failureCases.length ? failureCases.map((item) => {
     const caseChecks = caseCheckpoints(item);
     const passedChecks = caseChecks.filter((checkpoint) => checkpoint.status === 'passed');
     const failedChecks = caseChecks.filter((checkpoint) => checkpoint.status === 'failed');
@@ -711,7 +752,7 @@ function renderHtml(summary) {
 <body>
 <div class="wrap">
     <h1>全量测试报告</h1>
-    <p class="sub">${esc(summary.round_id)} · ${esc(summary.finished_at)} · 前端 + 接口 + CLI 统一统计</p>
+    <p class="sub">${esc(summary.round_id)} · ${esc(summary.finished_at)} · 前端 + 接口 + CLI 统一统计；单元测试单独列出</p>
 
     <div class="hero">
         <div class="metric">
@@ -724,7 +765,7 @@ function renderHtml(summary) {
             <div class="metric-value ${checkpoints.failed ? 'err' : 'ok'}">${fmtPct(checkpoints.pass_rate)}</div>
             <div class="metric-sub">总 ${checkpoints.total} · 已测试 ${checkpoints.tested} · 未通过 ${checkpoints.failed} · 未测试 ${checkpoints.not_tested}</div>
         </div>
-        ${layerRows}
+        ${layerRows}${unitRow}
     </div>
 
     <div class="section-title">页面穿透审计</div>
@@ -860,6 +901,7 @@ function buildSummary() {
     api: normalizeLayer('接口', apiData),
     cli: normalizeLayer('CLI', cliData),
   };
+  const unit = unitResults();
 
   const allCases = Object.values(layers).flatMap((layer) => layer.cases);
   const passed = allCases.filter((item) => item.status === 'passed').length;
@@ -891,6 +933,7 @@ function buildSummary() {
     round_id: roundId,
     finished_at: new Date().toLocaleString('zh-CN', { hour12: false }),
     layers,
+    unit,
     totals: {
       total: allCases.length,
       passed,
@@ -939,12 +982,25 @@ function buildSummary() {
     `- ${layer.name}：${fmtPct(layer.pass_rate)}（${layer.passed}/${layer.total}）${layer.not_run ? '，未执行 ' + layer.not_run : ''}`
   ).join('\n');
 
+  const unitLine = summary.unit
+    ? `- 单元测试（单独统计，不计入全量）：${fmtPct(summary.unit.pass_rate)}（${summary.unit.passed}/${summary.unit.total}）${summary.unit.failed ? '，失败 ' + summary.unit.failed : ''}${summary.unit.not_run ? '，跳过 ' + summary.unit.not_run : ''}`
+    : '- 单元测试：本轮未配置或未执行';
+
+  const unitIssueLines = summary.unit
+    ? summary.unit.cases
+      .filter((item) => item.status !== 'passed')
+      .map((item) => `- [${item.status === 'not_run' ? '未执行' : '失败'}] 单元 / ${item.name}\n  - 应该表现：${item.expected || '—'}\n  - 实际表现：${item.actual || '—'}`)
+      .join('\n')
+    : '';
+
   const issueLines = issues.length ? issues.map((item) => {
     const caseChecks = caseCheckpoints(item);
     const failedChecks = caseChecks.filter((checkpoint) => checkpoint.status === 'failed');
 
     return `- [${item.status === 'not_run' ? '未执行' : '失败'}] ${item.layer} / ${item.system || '未归类'} / ${item.module || '未分模块'} / ${item.name}\n  - 操作步骤：${item.operation_steps || '—'}\n  - 检查点：${caseChecks.length} 个，未通过 ${failedChecks.length} 个${failedChecks.length ? '（' + failedChecks.map((checkpoint) => checkpoint.name).join('、') + '）' : ''}\n  - 应该表现：${item.expected || '—'}\n  - 实际表现：${item.actual || '—'}`;
   }).join('\n') : '- 无';
+
+  const issueLinesWithUnit = [issueLines === '- 无' ? '' : issueLines, unitIssueLines].filter(Boolean).join('\n') || '- 无';
 
   const pageFirstLines = pageFirst.violations.length
     ? pageFirst.violations.map((item) => `- [${item.layer}] ${item.name}：${item.reason}`).join('\n')
@@ -980,6 +1036,7 @@ function buildSummary() {
 ## 分层通过率
 
 ${layerLines}
+${unitLine}
 
 ## 数据落库校验
 
@@ -1033,7 +1090,7 @@ ${pageFirstLines}
 
 ## 失败 / 未执行
 
-${issueLines}
+${issueLinesWithUnit}
 
 ## 下一轮补测建议
 
@@ -1074,6 +1131,7 @@ ${suggestionLines}
 
 const summary = buildSummary();
 console.log(`全量通过率：${fmtPct(summary.totals.pass_rate)}（${summary.totals.passed}/${summary.totals.total}），失败 ${summary.totals.failed}，未执行 ${summary.totals.not_run}`);
+if (summary.unit) console.log(`单元测试：${fmtPct(summary.unit.pass_rate)}（${summary.unit.passed}/${summary.unit.total}），失败 ${summary.unit.failed}，跳过 ${summary.unit.not_run}（单独统计，不计入全量）`);
 console.log(`页面穿透：页面 ${summary.page_first.frontend_cases} / 关联 ${summary.page_first.via_page} / 不可达说明 ${summary.page_first.unreachable} / 未分类 ${summary.page_first.unclassified}`);
 console.log(`落库校验：写数据 ${summary.data_check.mutating_cases} / 已校验 ${summary.data_check.verified} / 未校验 ${summary.data_check.unverified}`);
 console.log(`设计元数据：${summary.design_check.metadata_cases}/${summary.design_check.total_cases} 条 · 操作步骤 ${summary.design_check.operation_steps_cases} 条 · 元数据错误 ${summary.design_check.violations.length} 条`);

@@ -145,7 +145,7 @@ export PRJ_HOME=/var/www/your-project
 3. 状态置为 `seeding`，执行 `fixtures/seed.php`（若存在）
 4. 状态置为 `frontend`，执行页面流程；结束时回写前端计数与 Playwright 运行目录
 5. 状态置为 `api`，执行接口用例；再置为 `cli`，执行 CLI 用例
-6. 状态置为 `unit`，项目有 `phpunit.xml` 或 `tests/unit/` 时执行 `phpunit`（`HARNESS_COVERAGE_SOURCE=unit`），失败计入本轮退出码；没有单测配置则跳过
+6. 状态置为 `unit`，项目有 `phpunit.xml` 或 `tests/unit/` 时执行 `phpunit`（`HARNESS_COVERAGE_SOURCE=unit`），失败计入本轮退出码；JUnit 结果转换为 `unit-results.json` 并回写「单元用例 N/N」计数——单测计数单独展示，不并入黑盒全量通过率；没有单测配置则跳过
 7. 状态置为 `coverage`，生成本轮 PHP 黑盒 / 单测 / 合计与 JS 覆盖率并回写数字
 8. 状态置为 `reporting`，调用 `round-report`，再生成趋势与下一轮计划
 9. `round-status finish` 归档报告并结束轮次，状态置为 `done`

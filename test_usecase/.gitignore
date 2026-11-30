@@ -20,3 +20,4 @@ lib/*
 !lib/.gitkeep
 !lib/case-runner.js
 !lib/case-lint.js
+!lib/unit-results.php
