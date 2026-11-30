@@ -209,6 +209,8 @@ module.exports = async function ({ page, baseUrl, screenshot, step, takeCoverage
 ## 6. 采集边界与性能
 
 - 页面/API 在请求结束时落盘；长驻 CLI（如队列 worker）约每 2 秒落盘一次；FPM 长连接（如 SSE）在请求结束时才落盘。
+- CLI 只采集 `PRJ_HOME` 目录内的脚本（composer / phpunit 等系统工具不采集）；测试套件目录（如 `/var/www/test_usecase/fixtures`）默认不计入，需要时用 `HARNESS_COVERAGE_EXTRA_DIRS=/path/a:/path/b` 加白名单，或 `HARNESS_COVERAGE=force` 跳过位置过滤。fixtures 造数默认以 `HARNESS_COVERAGE=0` 运行，不计入业务覆盖；需要让套件里的辅助脚本贡献覆盖时，把它放进项目目录（如项目 `tests/e2e/`，`tests` 目录不进入业务覆盖率分母）或使用上述白名单。
+- 长驻 CLI 每 2 秒 flush 一次；被 `timeout` / supervisor 以 SIGTERM、SIGINT 终止时会再 flush 一次，最后一段执行行也能落盘。
 - `coverage-reset` 只清除已落盘的数据；重置瞬间可能带入不到 2 秒的旧数据，属于正常现象。
 - PCOV 只支持行覆盖率，不支持分支/路径覆盖率。
 - 覆盖率常开有性能开销：CPU 密集型脚本约 2 倍，页面请求影响相对较小；不要为了覆盖率跳过正常测试步骤。

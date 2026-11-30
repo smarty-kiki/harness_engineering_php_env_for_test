@@ -124,16 +124,32 @@ function plateauOf(rows, threshold, window) {
   const jsComparable = recent.every((row) => row.js_delta !== null);
   const phpStable = phpComparable && recent.every((row) => Math.abs(row.php_delta) < threshold);
   const jsStable = jsComparable && recent.every((row) => Math.abs(row.js_delta) < threshold);
-  const hasMetric = phpComparable || jsComparable;
+  // 项目没有前端 JS 数据（纯后端项目）时 JS 不参与停滞判定，否则停滞条件永远无法满足
+  const jsMissing = recent.every((row) => row.js === null || row.js === undefined);
 
-  return {
-    plateau: phpStable && jsStable,
-    reason: !hasMetric
-      ? '最近几轮没有可比对的覆盖率增量'
-      : (!phpComparable || !jsComparable)
-        ? `最近 ${window} 轮缺少完整的 PHP / JS 覆盖率数据，暂不能判定停滞`
-        : `最近 ${window} 轮 PHP / JS 增量均小于 ${threshold} 个百分点`,
-  };
+  if (phpComparable && jsComparable) {
+    return { plateau: phpStable && jsStable, reason: `最近 ${window} 轮 PHP / JS 增量均小于 ${threshold} 个百分点` };
+  }
+
+  if (phpComparable && jsMissing) {
+    return {
+      plateau: phpStable,
+      reason: phpStable
+        ? `最近 ${window} 轮 PHP 增量均小于 ${threshold} 个百分点（JS 覆盖率无数据，不参与判定）`
+        : `最近 ${window} 轮 PHP 增量仍在增长（JS 覆盖率无数据，不参与判定）`,
+    };
+  }
+
+  if (jsComparable && !phpComparable) {
+    return {
+      plateau: jsStable,
+      reason: jsStable
+        ? `最近 ${window} 轮 JS 增量均小于 ${threshold} 个百分点（PHP 覆盖率无数据，不参与判定）`
+        : `最近 ${window} 轮 JS 增量仍在增长（PHP 覆盖率无数据，不参与判定）`,
+    };
+  }
+
+  return { plateau: false, reason: `最近 ${window} 轮缺少完整的 PHP / JS 覆盖率数据，暂不能判定停滞` };
 }
 
 function fmt(value, suffix = '%') {

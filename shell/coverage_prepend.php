@@ -39,19 +39,47 @@ if ($script !== '' && strpos(str_replace('\\', '/', $script), '/vendor/bin/') !=
     return;
 }
 
-// CLI 只采集项目目录内的脚本（phpunit、composer 等系统工具不采集）
+// CLI 只采集项目目录内的脚本（phpunit、composer 等系统工具不采集）。
+// 测试套件目录（如 /var/www/test_usecase/fixtures）默认不计入；需要时用
+// HARNESS_COVERAGE_EXTRA_DIRS 加白名单（冒号分隔），或用 HARNESS_COVERAGE=force 跳过位置过滤。
 if ($sapi === 'cli' || $sapi === 'cli-server') {
-    $project = getenv('PRJ_HOME');
+    $coverage_mode = getenv('HARNESS_COVERAGE');
 
-    if ($project) {
-        $project_real = realpath($project);
+    if ($coverage_mode !== 'force') {
+        $allowed_prefixes = [];
 
-        if ($project_real !== false && $script !== '') {
-            $script_real = realpath($script) ?: $script;
-            $script_real = str_replace('\\', '/', $script_real);
-            $project_prefix = rtrim(str_replace('\\', '/', $project_real), '/').'/';
+        $extra_dirs = getenv('HARNESS_COVERAGE_EXTRA_DIRS') ?: '';
 
-            if ($script_real !== $project_real && strpos($script_real, $project_prefix) !== 0) {
+        foreach (explode(':', $extra_dirs) as $extra_dir) {
+            $extra_dir = trim($extra_dir);
+
+            if ($extra_dir !== '') {
+                $allowed_prefixes[] = rtrim(str_replace('\\', '/', realpath($extra_dir) ?: $extra_dir), '/').'/';
+            }
+        }
+
+        $project = getenv('PRJ_HOME');
+
+        if ($project) {
+            $project_real = realpath($project);
+
+            if ($project_real !== false) {
+                $allowed_prefixes[] = rtrim(str_replace('\\', '/', $project_real), '/').'/';
+            }
+        }
+
+        if ($allowed_prefixes && $script !== '') {
+            $script_real = str_replace('\\', '/', realpath($script) ?: $script);
+            $allowed = false;
+
+            foreach ($allowed_prefixes as $prefix) {
+                if ($script_real === rtrim($prefix, '/') || strpos($script_real, $prefix) === 0) {
+                    $allowed = true;
+                    break;
+                }
+            }
+
+            if (! $allowed) {
                 return;
             }
         }
@@ -141,6 +169,27 @@ register_shutdown_function(function () use ($flush) {
 
     $flush();
 });
+
+// 被 timeout / supervisor 以 SIGTERM、SIGINT 终止时补一次 flush：
+// PHP 默认的信号终止不会执行 shutdown 函数，最后一段执行行会丢失
+if (($sapi === 'cli' || $sapi === 'cli-server')
+    && function_exists('pcntl_signal')
+    && function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+
+    $terminate = function () use ($flush) {
+        $flush();
+        exit(0);
+    };
+
+    if (defined('SIGTERM')) {
+        pcntl_signal(SIGTERM, $terminate);
+    }
+
+    if (defined('SIGINT')) {
+        pcntl_signal(SIGINT, $terminate);
+    }
+}
 
 // 长驻 CLI（队列 worker 等）定期 flush：报告接近实时，且 reset 后能尽快从零开始
 if (($sapi === 'cli' || $sapi === 'cli-server')
