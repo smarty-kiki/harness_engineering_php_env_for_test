@@ -591,7 +591,7 @@
 
     .case-modules {
         min-width: 0;
-        max-height: 560px;
+        /* 不单独设 max-height：由 grid stretch 跟随右侧（头部 + 用例列表上限）的总高度，两侧底边对齐 */
         overflow: auto;
         padding: 8px;
         border: 1px solid var(--border);

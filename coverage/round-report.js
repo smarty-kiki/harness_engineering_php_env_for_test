@@ -719,7 +719,8 @@ function renderHtml(summary) {
     .suggestions code, .violations code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px; word-break:break-all; }
     [hidden] { display: none !important; }
     .report-case-browser { display:grid; grid-template-columns:minmax(190px,240px) minmax(0,1fr); gap:12px; }
-    .report-case-sidebar { padding:8px; border:1px solid var(--border); border-radius:12px; background:var(--panel); max-height:640px; overflow:auto; }
+    /* 左栏不单独设 max-height：由 grid stretch 跟随右栏（头部 + 列表上限）的总高度，两侧底边对齐 */
+    .report-case-sidebar { padding:8px; border:1px solid var(--border); border-radius:12px; background:var(--panel); overflow:auto; }
     .report-case-sidebar-title { margin:2px 4px 6px; color:var(--muted); font-size:11.5px; font-weight:600; letter-spacing:.04em; }
     .report-filter { display:flex; width:100%; align-items:center; gap:6px; padding:5px 8px; border:0; border-radius:6px; background:transparent; color:var(--text); cursor:pointer; font:inherit; font-size:12.5px; text-align:left; }
     .report-filter:hover { background:var(--bg); }
