@@ -19,10 +19,13 @@ if (! in_array($sapi, ['fpm-fcgi', 'cgi-fcgi', 'cli', 'cli-server'], true)) {
     return;
 }
 
+// 事件来源：blackbox（页面 / 接口 / CLI / 队列，默认）或 unit（PHPUnit 单测）
+$coverage_source = getenv('HARNESS_COVERAGE_SOURCE') ?: 'blackbox';
+
 $script = $_SERVER['SCRIPT_FILENAME'] ?? ($argv[0] ?? '');
 $script_base = $script !== '' ? strtolower(basename($script)) : '';
 
-// 不采集工具与包管理进程：它们不是黑盒业务入口
+// 不采集工具与包管理进程：它们不是黑盒业务入口（单测模式下放行 phpunit）
 if (in_array($script_base, [
     'coverage-report',
     'coverage-report.php',
@@ -31,7 +34,7 @@ if (in_array($script_base, [
     'composer.phar',
     'phpunit',
     'phpunit.phar',
-], true)) {
+], true) && $coverage_source !== 'unit') {
     return;
 }
 
@@ -42,7 +45,7 @@ if ($script !== '' && strpos(str_replace('\\', '/', $script), '/vendor/bin/') !=
 // CLI 只采集项目目录内的脚本（phpunit、composer 等系统工具不采集）。
 // 测试套件目录（如 /var/www/test_usecase/fixtures）默认不计入；需要时用
 // HARNESS_COVERAGE_EXTRA_DIRS 加白名单（冒号分隔），或用 HARNESS_COVERAGE=force 跳过位置过滤。
-if ($sapi === 'cli' || $sapi === 'cli-server') {
+if (($sapi === 'cli' || $sapi === 'cli-server') && $coverage_source !== 'unit') {
     $coverage_mode = getenv('HARNESS_COVERAGE');
 
     if ($coverage_mode !== 'force') {
@@ -121,7 +124,7 @@ $label = mb_substr($label, 0, 200);
 $spool_file = $spool.'/'.$sapi.'-'.getmypid().'.ndjson';
 
 // 把自上次 flush 以来的覆盖数据写入 spool，然后清空 PCOV 的本次采集数据
-$flush = function () use ($spool_file, $label) {
+$flush = function () use ($spool_file, $label, $coverage_source) {
     static $busy = false;
 
     if ($busy) {
@@ -142,6 +145,7 @@ $flush = function () use ($spool_file, $label) {
                 $event = [
                     'time' => microtime(true),
                     'sapi' => PHP_SAPI,
+                    'source' => $coverage_source,
                     'label' => $label,
                     'lines' => $data,
                 ];
@@ -170,26 +174,10 @@ register_shutdown_function(function () use ($flush) {
     $flush();
 });
 
-// 被 timeout / supervisor 以 SIGTERM、SIGINT 终止时补一次 flush：
-// PHP 默认的信号终止不会执行 shutdown 函数，最后一段执行行会丢失
-if (($sapi === 'cli' || $sapi === 'cli-server')
-    && function_exists('pcntl_signal')
-    && function_exists('pcntl_async_signals')) {
-    pcntl_async_signals(true);
-
-    $terminate = function () use ($flush) {
-        $flush();
-        exit(0);
-    };
-
-    if (defined('SIGTERM')) {
-        pcntl_signal(SIGTERM, $terminate);
-    }
-
-    if (defined('SIGINT')) {
-        pcntl_signal(SIGINT, $terminate);
-    }
-}
+// 不注册 SIGTERM / SIGINT 的 flush handler：长驻命令（队列 worker、无限循环的运维命令）
+// 通常阻塞在 socket 读取上，PHP 的信号 handler 要等阻塞调用返回才会被调度，注册后
+// 反而会让 timeout / supervisor 无法终止进程。被强制终止时，最后一次定时 flush
+// （约 2 秒）之后的执行行可能丢失，这是可接受的采集边界。
 
 // 长驻 CLI（队列 worker 等）定期 flush：报告接近实时，且 reset 后能尽快从零开始
 if (($sapi === 'cli' || $sapi === 'cli-server')

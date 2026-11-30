@@ -862,7 +862,7 @@
     var omittedLegacy = 0;
     var MAX_LEGACY_RUNS = 8;
 
-    var ACTIVE_STATES = ['planning', 'preparing', 'seeding', 'frontend', 'api', 'cli', 'coverage', 'reporting'];
+    var ACTIVE_STATES = ['planning', 'preparing', 'seeding', 'frontend', 'api', 'cli', 'unit', 'coverage', 'reporting'];
     var STATE_LABELS = {
         planning: '编写用例中',
         preparing: '准备环境中',
@@ -870,6 +870,7 @@
         frontend: '前端测试中',
         api: '接口测试中',
         cli: 'CLI 测试中',
+        unit: '单元测试中',
         coverage: '统计覆盖率',
         reporting: '生成报告中',
         done: '已完成',
@@ -1013,9 +1014,18 @@
         var coverage = status.coverage || {};
         var badges = [];
 
-        if (coverage.php_business) {
-            badges.push('<span title="本轮全部页面 / API / CLI / 队列执行的 PHP 业务口径行覆盖率">PHP ' + esc(pctText(coverage.php_business.percent)) + '</span>');
-        }
+        var phpScopes = [
+            ['php_business', 'PHP 黑盒', '本轮全部页面 / API / CLI / 队列执行的 PHP 业务口径行覆盖率'],
+            ['php_unit', '单测', '本轮 PHPUnit 单元测试的 PHP 行覆盖率'],
+            ['php_all', '合计', '黑盒（页面 / API / CLI / 队列）与单元测试合并的 PHP 行覆盖率']
+        ];
+
+        phpScopes.forEach(function (scope) {
+            var value = coverage[scope[0]];
+            if (value) {
+                badges.push('<span title="' + esc(scope[2]) + '">' + esc(scope[1]) + ' ' + esc(pctText(value.percent)) + '</span>');
+            }
+        });
 
         if (coverage.js) {
             badges.push('<span title="本轮全部 Playwright 页面流程合并后的 JS 行覆盖率">JS ' + esc(pctText(coverage.js.percent)) + '</span>');
@@ -1023,11 +1033,12 @@
 
         var delta = status.coverage_delta;
         if (delta) {
-            ['php_business', 'js'].forEach(function (key) {
+            ['php_business', 'php_unit', 'php_all', 'js'].forEach(function (key) {
                 var value = numberValue(delta[key]);
                 if (value === null) { return; }
+                var label = key === 'js' ? 'JS' : (key === 'php_business' ? 'PHP 黑盒' : (key === 'php_unit' ? '单测' : '合计'));
                 badges.push('<span class="badge ' + (value >= 0 ? 'ok' : 'err') + '">'
-                    + (key === 'php_business' ? 'PHP' : 'JS') + ' Δ '
+                    + label + ' Δ '
                     + (value >= 0 ? '+' : '') + value.toFixed(2) + 'pp</span>');
             });
         }
@@ -1906,6 +1917,67 @@
             + '</article>';
     }
 
+    // 记录元素在 runsBox 内的子节点路径，用于 innerHTML 重建后按相同位置找回滚动容器
+    function elementPath(el) {
+        var path = [];
+
+        while (el && el !== runsBox && el.parentElement) {
+            path.unshift(Array.prototype.indexOf.call(el.parentElement.children, el));
+            el = el.parentElement;
+        }
+
+        return path;
+    }
+
+    function elementByPath(path) {
+        var el = runsBox;
+
+        for (var i = 0; i < path.length; i++) {
+            el = el && el.children ? el.children[path[i]] : null;
+            if (!el) { return null; }
+        }
+
+        return el;
+    }
+
+    function captureScrollState() {
+        var state = {
+            windowY: window.scrollY || document.documentElement.scrollTop || 0,
+            elements: []
+        };
+
+        var nodes = runsBox.querySelectorAll('*');
+
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+
+            if (el.scrollTop > 0 || el.scrollLeft > 0) {
+                state.elements.push({
+                    path: elementPath(el),
+                    top: el.scrollTop,
+                    left: el.scrollLeft
+                });
+            }
+        }
+
+        return state;
+    }
+
+    function restoreScrollState(state) {
+        if (!state) { return; }
+
+        state.elements.forEach(function (item) {
+            var el = elementByPath(item.path);
+
+            if (el) {
+                el.scrollTop = item.top;
+                el.scrollLeft = item.left;
+            }
+        });
+
+        window.scrollTo(0, state.windowY);
+    }
+
     function render() {
         if (!items.length) {
             runsBox.innerHTML = '<div class="empty">还没有测试轮次。开始一轮时先执行 '
@@ -1920,6 +1992,8 @@
             html += '<div class="run-note">另有 ' + omittedLegacy + ' 条更早的 Playwright 运行未展示，可在 '
                 + '<a href="/artifacts/" target="_blank" rel="noopener">/artifacts/</a> 查看。</div>';
         }
+
+        var scrollState = captureScrollState();
 
         runsBox.innerHTML = html;
 
@@ -1937,6 +2011,11 @@
                 ? renderRoundPanel(items[index])
                 : renderLegacyRoundPanel(items[index]);
             panel.hidden = false;
+        });
+
+        // 轮询重建会替换整个列表；下一帧恢复窗口与内部滚动容器的位置，避免页面跳动
+        requestAnimationFrame(function () {
+            restoreScrollState(scrollState);
         });
     }
 

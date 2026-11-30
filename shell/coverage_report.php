@@ -36,8 +36,10 @@ function coverage_report_usage(): void
 
 选项：
   --include <路径>       统计的源码目录或文件，可多次指定或逗号分隔；默认项目根目录
-                         （默认排除 vendor/node_modules/.git/tests/test/frame/project）
+                         （默认排除 vendor/node_modules/.git/tests/test/frame/project
+                         与容器构建项目目录 harness_engineering_php_env*）
   --exclude <名称>       排除的目录名或路径片段，可多次指定或逗号分隔
+  --source <来源>        blackbox（默认，页面/接口/CLI/队列）| unit（单测）| all（两者合并）
   --show-uncovered       列出可执行但未覆盖的行号
   --only-summary         只输出汇总，不列出每个文件
   --html [目录]          生成 HTML 报告；省略目录时发布到 8080 的 /php-coverage/
@@ -49,6 +51,8 @@ function coverage_report_usage(): void
   coverage-report
   coverage-report --include domain,controller,util
   coverage-report --show-uncovered --include src
+  coverage-report --source=unit --show-uncovered          # 只统计 PHPUnit 单测覆盖
+  coverage-report --source=all --show-uncovered           # 黑盒 + 单测合并覆盖
   coverage-report --html                                # 发布到 8080 的 /php-coverage/
   coverage-report --html /tmp/coverage-html --clover /tmp/coverage.xml
 TEXT;
@@ -225,13 +229,18 @@ $spool = getenv('HARNESS_COVERAGE_DIR') ?: '/var/log/harness-coverage';
 
 $includes = [];
 // frame 是 php-vibe-coding-frame 的框架核心，project 是部署/环境配置，二者都不参与项目代码覆盖率统计。
+// harness_engineering_php_env* 是容器构建项目，放在项目目录里时同样不计入业务覆盖。
 // 如确需统计这些目录，调整这里的默认排除列表。
-$excludes = ['vendor', 'node_modules', '.git', 'tests', 'test', 'frame', 'project'];
+$excludes = [
+    'vendor', 'node_modules', '.git', 'tests', 'test', 'frame', 'project',
+    'harness_engineering_php_env', 'harness_engineering_php_env_for_test',
+];
 $top_level_excludes = ['frame', 'project'];
 $html = null;
 $clover = null;
 $show_uncovered = false;
 $only_summary = false;
+$source_filter = 'blackbox';
 
 $args = array_slice($argv, 1);
 
@@ -295,6 +304,21 @@ for ($i = 0; $i < count($args); $i++) {
         case $arg === '--only-summary':
             $only_summary = true;
             break;
+        case $arg === '--source':
+            if (! isset($args[$i + 1]) || ! in_array($args[$i + 1], ['blackbox', 'unit', 'all'], true)) {
+                fwrite(STDERR, "--source 取值必须是 blackbox、unit 或 all\n");
+                exit(2);
+            }
+            $source_filter = $args[++$i];
+            break;
+        case str_starts_with($arg, '--source='):
+            $source_filter = substr($arg, 9);
+
+            if (! in_array($source_filter, ['blackbox', 'unit', 'all'], true)) {
+                fwrite(STDERR, "--source 取值必须是 blackbox、unit 或 all\n");
+                exit(2);
+            }
+            break;
         default:
             fwrite(STDERR, "未知参数：{$arg}\n");
             coverage_report_usage();
@@ -346,6 +370,13 @@ foreach (glob($spool.'/*.ndjson') ?: [] as $spool_file) {
         $event = json_decode($line, true);
 
         if (! is_array($event) || empty($event['lines']) || ! is_array($event['lines'])) {
+            continue;
+        }
+
+        // 事件来源：默认 blackbox（页面 / 接口 / CLI / 队列），单测以 HARNESS_COVERAGE_SOURCE=unit 标记
+        $event_source = (string) ($event['source'] ?? 'blackbox');
+
+        if ($source_filter !== 'all' && $event_source !== $source_filter) {
             continue;
         }
 

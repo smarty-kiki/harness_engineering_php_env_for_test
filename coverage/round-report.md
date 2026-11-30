@@ -14,7 +14,9 @@ round-status start（写用例阶段）
   ├─ 前端 Playwright ──> frontend-cases.json + 运行目录（meta.json / trace.zip / 截图 / 录像 / events）
   ├─ 接口测试 ────────> api-results.json
   ├─ CLI 测试 ────────> cli-results.json
-  └─ 覆盖率命令 ──────> php-coverage-full.txt / php-coverage-business.txt / js-coverage.txt
+  ├─ PHPUnit 单测 ────> unit-results.txt（采集事件 source=unit）
+  └─ 覆盖率命令 ──────> php-coverage-full.txt / php-coverage-business.txt /
+                        php-coverage-unit.txt / php-coverage-all.txt / js-coverage.txt
         │
         ▼
 round-report <round_dir> <run_dir>
@@ -50,9 +52,12 @@ summary.json / summary.md / index.html
 | `api-results.json` | 接口测试 | 同上 |
 | `cli-results.json` | CLI 测试 | 同上 |
 | `php-coverage-full.txt` | `coverage-report --only-summary` | 需含 `行覆盖率：xx.xx%（覆盖数 / 总数）` |
-| `php-coverage-business.txt` | `coverage-report --exclude view,...` | 业务口径；轮次主展示使用这一份 |
+| `php-coverage-business.txt` | `coverage-report --exclude view,...` | 黑盒口径；轮次主展示使用这一份 |
+| `php-coverage-unit.txt` | `coverage-report --source=unit` | 单测口径；项目没有单测时缺失，报告显示「未运行」 |
+| `php-coverage-all.txt` | `coverage-report --source=all` | 黑盒 + 单测合并口径 |
 | `js-coverage.txt` | `frontend-coverage-report --round <轮次>` | 需含 `合计 xx.xx% (覆盖数/总数)` |
-| `php-coverage/` / `js-coverage/` | HTML 报告目录 | 报告内入口；缺失时按钮 404 |
+| `unit-results.txt` | `phpunit` 输出 | 单测执行结果；失败计入本轮退出码 |
+| `php-coverage/` / `php-coverage-unit/` / `php-coverage-all/` / `js-coverage/` | HTML 报告目录 | 报告内入口；缺失时按钮不显示或 404 |
 | `php-uncovered.txt` / `js-uncovered.txt` | 未覆盖行文本 | 生成下一轮建议 |
 | `frontend-meta.json` | 运行信息副本（可选） | `run_dir/meta.json` 的归档副本 |
 
@@ -106,7 +111,7 @@ round-status start --name=<名称> --suite-dir=/var/www/test_usecase   # 写用�
 /var/www/test_usecase/run-all.sh
 ```
 
-`run-all.sh` 会复用 active 轮次，依次更新 `preparing → seeding → frontend → api → cli → coverage → reporting → done`，然后：
+`run-all.sh` 会复用 active 轮次，依次更新 `preparing → seeding → frontend → api → cli → unit → coverage → reporting → done`（没有单测配置的项目跳过 `unit`），然后：
 
 1. 调用 `round-report` 生成本轮报告；
 2. `round-status publish` 把 `summary.json` 写入轮次注册目录；
@@ -180,10 +185,14 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
   "coverage": {
     "php_full": {"percent": 42.16, "covered": 5819, "total": 13796},
     "php_business": {"percent": 81.60, "covered": 5819, "total": 7129},
+    "php_unit": {"percent": 35.20, "covered": 2510, "total": 7129},
+    "php_all": {"percent": 86.05, "covered": 6136, "total": 7129},
     "js": {"percent": 60.39, "covered": 6299, "total": 10574}
   },
   "coverage_scope": {
     "php": "本轮全部页面 / API / CLI / 队列执行",
+    "php_unit": "本轮 PHPUnit 单元测试执行",
+    "php_all": "黑盒（页面 / API / CLI / 队列）与单元测试合并",
     "js": "本轮全部 Playwright 页面流程",
     "php_layers": ["frontend", "api", "cli", "worker"],
     "js_layers": ["frontend"],
@@ -192,6 +201,8 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
   "coverage_delta": {
     "previous_round_id": "20261020-203000",
     "php_business": 2.35,
+    "php_unit": 4.8,
+    "php_all": 3.1,
     "js": 4.1
   },
   "page_first": {
@@ -263,7 +274,8 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
 - `design_check` 记录设计元数据审计结果；`modules` 是有系统 / 模块分类的用例分布，`unclassified_cases` 是未填写两级分类的用例数。
 - `checkpoints` 记录检查点统计：`total` 为总数，`tested` 为已执行，`failed` 为未通过，`not_tested = total - tested`；`explicit_cases` / `derived_cases` 分别表示显式提供 `checkpoints` 与按落库检查推导的用例数；`cases_without_checkpoints` 表示没有检查点的用例数。
 - `checkpoint_coverage` 记录通过用例的检查点覆盖：`passed_cases`、`with_checkpoints`、`missing` 与 `violations`。每个通过用例至少要有 1 个检查点；失败 / 未执行用例在进入第一个检查点前失败时，由用例级 `expected` / `actual` 说明整体流程问题，不计入此项违规。
-- `coverage_scope` 说明覆盖率不是按测试层切开：PHP 含页面 / API / CLI / 队列，JS 含本轮全部页面流程。
+- `coverage_scope` 说明各口径的统计范围：PHP 黑盒含页面 / API / CLI / 队列，PHP 单测含本轮 PHPUnit，PHP 合计是两者合并（同一行只算一次），JS 含本轮全部页面流程。
+- `coverage.php_unit` / `php_all` 在项目没有单测或本轮未执行时为 `null`，报告与 8080 显示「未运行」；`coverage_delta` 对应项同样为 `null`。旧轮次没有这两个字段，读取方需按缺失处理。
 - `next_round_suggestions` 由未覆盖行文本生成，`coverage-trend --plan` 用它写下一轮计划。
 - `issues` 是 `cases` 中非 `passed` 项的汇总；问题本身就是失败用例，不另设“已知问题”区。
 
@@ -288,7 +300,7 @@ round-status finish --id=<轮次> --summary=/tmp/my-round/summary.json \
 
 **轮次从编写用例阶段就存在**：执行 `round-status start` 后，即使还没跑任何测试，8080 也会出现「编写用例中」的卡片；执行 `run-all` 后状态、分层计数、覆盖率和当前步骤持续更新，直到 `done` / `failed`。不需要等报告生成完才看到记录。
 
-**轮次卡片的信息分组**：第一行是轮次标识、状态、名称与时间；第二行是 PHP / JS 覆盖率（含增量）；第三行是用例通过率与前端 / 接口 / CLI 分层计数；第四行是审计结论。检查点统计在展开后的面板、模块浏览器与全量报告中显示。失败原因、覆盖口径、流程文件与运行目录等排查信息默认收进「失败摘要」折叠或 info 说明图标，点击后展开；信息位置与所属区块保持不变。
+**轮次卡片的信息分组**：第一行是轮次标识、状态、名称与时间；第二行是 PHP 黑盒 / 单测 / 合计与 JS 覆盖率（含增量）；第三行是用例通过率与前端 / 接口 / CLI 分层计数；第四行是审计结论。检查点统计在展开后的面板、模块浏览器与全量报告中显示。失败原因、覆盖口径、流程文件与运行目录等排查信息默认收进「失败摘要」折叠或 info 说明图标，点击后展开；信息位置与所属区块保持不变。
 
 打开「用例」时展示**系统 / 模块浏览器**：左侧是一级系统与二级模块树（显示通过数 / 总数、失败数，可折叠、可点击筛选），右侧是当前系统或模块的用例列表；选中一级系统会聚合其下所有模块，选中「全部用例」则显示整轮。每条用例显示所属系统 / 模块、层、操作步骤，有设计元数据的显示编号 / 设计方法 / 测试单元 / 测试点；检查点逐条一行显示「检查点：名称（期望 X / 实际 Y） · 状态」，未通过的检查点标红，失败或未执行项按「期望 → 检查点 → 实际」的顺序排列；`expected` / `actual` 说明整体页面 / 流程结果，检查点说明按钮文字、数字变化、列表数据、字段值等细粒度对比。接口 / CLI 用例显示 `via_page` 或不可达原因；写数据用例显示「落库已校验 / 未校验」，设计元数据异常单独提示。未填写系统 / 模块的用例归入「未归类 / 未分模块」。旧运行目录没有 `summary.json` 时，回退为 `meta.json` 的前端步骤与前端覆盖率，不显示全量用例按钮。
 

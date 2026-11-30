@@ -756,10 +756,14 @@ function renderHtml(summary) {
         <div class="card">
             <h3>后端 PHP 行覆盖率</h3>
             <div class="big">${summary.coverage.php_business ? fmtPct(summary.coverage.php_business.percent) : '—'}</div>
-            <p>${esc(summary.coverage_scope.php)}。业务口径排除模板 view 与测试环境 harness；完整口径 ${summary.coverage.php_full ? fmtPct(summary.coverage.php_full.percent) : '—'}。</p>
-            <p>${summary.coverage.php_business ? summary.coverage.php_business.covered + ' / ' + summary.coverage.php_business.total + ' 行' : '本轮没有 PHP 覆盖率数据'}${previousRound ? ` · 较 ${esc(previousRound)} ${fmtDelta(phpDelta)}` : ''}</p>
+            <p>黑盒口径（${esc(summary.coverage_scope.php)}）：${summary.coverage.php_business ? summary.coverage.php_business.covered + ' / ' + summary.coverage.php_business.total + ' 行' : '本轮没有黑盒数据'}${previousRound ? ` · 较 ${esc(previousRound)} ${fmtDelta(phpDelta)}` : ''}</p>
+            <p>单测口径（${esc(summary.coverage_scope.php_unit)}）：${summary.coverage.php_unit ? `${fmtPct(summary.coverage.php_unit.percent)}（${summary.coverage.php_unit.covered} / ${summary.coverage.php_unit.total} 行）` : '未运行或未配置单元测试'}</p>
+            <p>合计口径（${esc(summary.coverage_scope.php_all)}）：${summary.coverage.php_all ? `${fmtPct(summary.coverage.php_all.percent)}（${summary.coverage.php_all.covered} / ${summary.coverage.php_all.total} 行）` : '—'}</p>
+            <p>业务口径排除模板 view、测试目录与容器构建项目；完整口径（含模板）${summary.coverage.php_full ? fmtPct(summary.coverage.php_full.percent) : '—'}。</p>
             <div class="links">
-                <a class="btn" href="php-coverage/index.html">PHP HTML 报告</a>
+                <a class="btn" href="php-coverage/index.html">黑盒 HTML 报告</a>
+                ${summary.coverage.php_unit ? '<a class="btn" href="php-coverage-unit/index.html">单测 HTML 报告</a>' : ''}
+                ${summary.coverage.php_all ? '<a class="btn" href="php-coverage-all/index.html">合计 HTML 报告</a>' : ''}
                 <a class="btn" href="php-uncovered.txt">未覆盖行</a>
             </div>
         </div>
@@ -866,6 +870,8 @@ function buildSummary() {
   const registryRunIds = roundPlaywrightRunIds();
   const phpFullText = readText(path.join(roundDir, 'php-coverage-full.txt'));
   const phpBusinessText = readText(path.join(roundDir, 'php-coverage-business.txt'));
+  const phpUnitText = readText(path.join(roundDir, 'php-coverage-unit.txt'));
+  const phpAllText = readText(path.join(roundDir, 'php-coverage-all.txt'));
   const jsText = readText(path.join(roundDir, 'js-coverage.txt'));
   const pageFirst = pageFirstAudit(layers);
   const dataCheck = dataCheckAudit(layers);
@@ -876,6 +882,8 @@ function buildSummary() {
   const coverage = {
     php_full: parsePhpCoverage(phpFullText),
     php_business: parsePhpCoverage(phpBusinessText),
+    php_unit: parsePhpCoverage(phpUnitText),
+    php_all: parsePhpCoverage(phpAllText),
     js: parseJsCoverage(jsText),
   };
 
@@ -894,6 +902,8 @@ function buildSummary() {
     coverage,
     coverage_scope: {
       php: '本轮全部页面 / API / CLI / 队列执行',
+      php_unit: '本轮 PHPUnit 单元测试执行',
+      php_all: '黑盒（页面 / API / CLI / 队列）与单元测试合并',
       js: '本轮全部 Playwright 页面流程',
       php_layers: ['frontend', 'api', 'cli', 'worker'],
       js_layers: ['frontend'],
@@ -902,6 +912,8 @@ function buildSummary() {
     coverage_delta: {
       previous_round_id: previous ? previous.round_id : '',
       php_business: previous ? deltaOf(coverage, previous.summary.coverage, 'php_business') : null,
+      php_unit: previous ? deltaOf(coverage, previous.summary.coverage, 'php_unit') : null,
+      php_all: previous ? deltaOf(coverage, previous.summary.coverage, 'php_all') : null,
       js: previous ? deltaOf(coverage, previous.summary.coverage, 'js') : null,
     },
     page_first: pageFirst,
@@ -1004,7 +1016,9 @@ ${unitWarnings || ''}
 
 ## 覆盖率（本轮完整执行）
 
-- 后端 PHP（业务口径）：${summary.coverage.php_business ? fmtPct(summary.coverage.php_business.percent) : '—'}；${summary.coverage_scope.php}
+- 后端 PHP（黑盒口径）：${summary.coverage.php_business ? fmtPct(summary.coverage.php_business.percent) : '—'}；${summary.coverage_scope.php}
+- 后端 PHP（单测口径）：${summary.coverage.php_unit ? fmtPct(summary.coverage.php_unit.percent) : '—'}；${summary.coverage_scope.php_unit}
+- 后端 PHP（合计口径）：${summary.coverage.php_all ? fmtPct(summary.coverage.php_all.percent) : '—'}；${summary.coverage_scope.php_all}
 - 后端 PHP（完整口径）：${summary.coverage.php_full ? fmtPct(summary.coverage.php_full.percent) : '—'}
 - 前端 JS：${summary.coverage.js ? fmtPct(summary.coverage.js.percent) : '—'}；${summary.coverage_scope.js}
 - 较上一轮：${previous ? `${summary.coverage_delta.previous_round_id} · PHP ${fmtDelta(summary.coverage_delta.php_business)} · JS ${fmtDelta(summary.coverage_delta.js)}` : '暂无上一轮可比数据'}

@@ -25,6 +25,7 @@ const STATE_LABELS = {
   frontend: '前端测试中',
   api: '接口测试中',
   cli: 'CLI 测试中',
+  unit: '单元测试中',
   coverage: '统计覆盖率',
   reporting: '生成报告中',
   done: '已完成',
@@ -33,7 +34,7 @@ const STATE_LABELS = {
 };
 
 const ACTIVE_STATES = new Set([
-  'planning', 'preparing', 'seeding', 'frontend', 'api', 'cli', 'coverage', 'reporting',
+  'planning', 'preparing', 'seeding', 'frontend', 'api', 'cli', 'unit', 'coverage', 'reporting',
 ]);
 
 const LAYER_NAMES = ['frontend', 'api', 'cli'];
@@ -163,9 +164,11 @@ function normalizeStatus(status) {
     round_dir: '',
     playwright_runs: [],
     layers,
-    coverage: { php_full: null, php_business: null, js: null },
+    coverage: { php_full: null, php_business: null, php_unit: null, php_all: null, js: null },
     coverage_scope: {
       php: '本轮全部页面 / API / CLI / 队列执行',
+      php_unit: '本轮 PHPUnit 单元测试执行',
+      php_all: '黑盒（页面 / API / CLI / 队列）与单元测试合并',
       js: '本轮全部 Playwright 页面流程',
     },
     coverage_delta: null,

@@ -49,7 +49,7 @@ coverage-trend
 coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-plan.md
 ```
 
-`run-all.sh` 自动推进并持续更新状态：`planning → preparing → seeding → frontend → api → cli → coverage → reporting → done`；中途异常标记 `failed`。每一阶段、每一层的计数与当前步骤都会写进轮次注册目录，8080 实时读取。
+`run-all.sh` 自动推进并持续更新状态：`planning → preparing → seeding → frontend → api → cli → unit → coverage → reporting → done`；没有单测配置的项目跳过 `unit`，中途异常标记 `failed`。每一阶段、每一层的计数与当前步骤都会写进轮次注册目录，8080 实时读取。
 
 若上一轮已经 `done`，`run-all.sh` 会新建轮次；若上一轮还在 `planning`（用例还没写完就准备执行）或执行中，则复用该轮次。用 `ROUND_ID` 指定轮次，用 `NEW_ROUND=1` 忽略 active 强制新建。对同一测试套件再次执行 `round-status start` 时，上一轮未结束的轮次会被标记为「已中断 / 被新一轮替代」，不会一直显示为进行中。
 
@@ -65,6 +65,7 @@ coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-p
 | `tests/frontend/flow.js` | Playwright 流程；从环境变量 `ROUND_DIR` 读取输出目录 |
 | `tests/api/run.js` | 接口测试；向 `$ROUND_DIR/api-results.json` 写结果 |
 | `tests/cli/run.js` | CLI 测试；向 `$ROUND_DIR/cli-results.json` 写结果 |
+| 项目根目录的 `phpunit.xml` 或 `tests/unit/` | 单元测试（项目侧，不在本目录）；存在时 run-all 在 CLI 层之后执行 `phpunit` |
 
 结果文件格式：
 
@@ -144,10 +145,11 @@ export PRJ_HOME=/var/www/your-project
 3. 状态置为 `seeding`，执行 `fixtures/seed.php`（若存在）
 4. 状态置为 `frontend`，执行页面流程；结束时回写前端计数与 Playwright 运行目录
 5. 状态置为 `api`，执行接口用例；再置为 `cli`，执行 CLI 用例
-6. 状态置为 `coverage`，生成本轮 PHP / JS 覆盖率并回写数字
-7. 状态置为 `reporting`，调用 `round-report`，再生成趋势与下一轮计划
-8. `round-status finish` 归档报告并结束轮次，状态置为 `done`
-9. 执行清理脚本
+6. 状态置为 `unit`，项目有 `phpunit.xml` 或 `tests/unit/` 时执行 `phpunit`（`HARNESS_COVERAGE_SOURCE=unit`），失败计入本轮退出码；没有单测配置则跳过
+7. 状态置为 `coverage`，生成本轮 PHP 黑盒 / 单测 / 合计与 JS 覆盖率并回写数字
+8. 状态置为 `reporting`，调用 `round-report`，再生成趋势与下一轮计划
+9. `round-status finish` 归档报告并结束轮次，状态置为 `done`
+10. 执行清理脚本
 
 任一层失败不中断后续层；最终通过率 = 通过用例 / 全部用例（未执行也计入分母），存在失败、未执行或审计未通过时退出码为 1。
 

@@ -415,6 +415,30 @@ if [ "$PRECHECK" = "1" ]; then
     exit 0
 fi
 
+# 单元测试：项目有 phpunit.xml 或 tests/unit 时执行。
+# 单测事件的 source 标记为 unit，与黑盒（页面 / 接口 / CLI / 队列）分开统计覆盖率。
+UNIT_STATUS=0
+if [ -f "$PROJECT/phpunit.xml" ] || [ -d "$PROJECT/tests/unit" ]; then
+    if ! command -v phpunit >/dev/null 2>&1; then
+        echo "== 未找到 phpunit，跳过单元测试 =="
+    else
+        echo "== 单元测试 =="
+        round_update --state unit --message "执行单元测试"
+
+        UNIT_CMD=(phpunit --do-not-cache-result)
+        if [ ! -f "$PROJECT/phpunit.xml" ]; then
+            UNIT_CMD+=(--bootstrap tests/unit/bootstrap.php tests/unit)
+        fi
+
+        (cd "$PROJECT" && HARNESS_COVERAGE_SOURCE=unit "${UNIT_CMD[@]}" > "$ROUND_DIR/unit-results.txt" 2>&1)
+        UNIT_STATUS=$?
+        echo "单测退出码：$UNIT_STATUS"
+        tail -6 "$ROUND_DIR/unit-results.txt" 2>/dev/null || true
+    fi
+else
+    echo "== 未配置单元测试（tests/unit 或 phpunit.xml 不存在），跳过 =="
+fi
+
 echo "== 覆盖率报告 =="
 round_update --state coverage --message "统计本轮覆盖率"
 
@@ -425,8 +449,12 @@ fi
 
 coverage-report --only-summary > "$ROUND_DIR/php-coverage-full.txt" 2>&1 || true
 coverage-report "${COVERAGE_ARGS[@]}" --show-uncovered > "$ROUND_DIR/php-coverage-business.txt" 2>&1 || true
+coverage-report "${COVERAGE_ARGS[@]}" --source=unit --show-uncovered > "$ROUND_DIR/php-coverage-unit.txt" 2>&1 || true
+coverage-report "${COVERAGE_ARGS[@]}" --source=all --show-uncovered > "$ROUND_DIR/php-coverage-all.txt" 2>&1 || true
 cp "$ROUND_DIR/php-coverage-business.txt" "$ROUND_DIR/php-uncovered.txt" 2>/dev/null || true
 coverage-report "${COVERAGE_ARGS[@]}" --html "$ROUND_DIR/php-coverage" >/dev/null 2>&1 || true
+coverage-report "${COVERAGE_ARGS[@]}" --source=unit --html "$ROUND_DIR/php-coverage-unit" >/dev/null 2>&1 || true
+coverage-report "${COVERAGE_ARGS[@]}" --source=all --html "$ROUND_DIR/php-coverage-all" >/dev/null 2>&1 || true
 
 # 前端覆盖率按「轮次」统计：合并该轮记录的全部 Playwright 运行。
 # 老版本命令没有 --round 时退回最近一次运行，保证兼容。
@@ -467,8 +495,9 @@ if [ -n "${RUN_DIR:-}" ] && [ -d "$RUN_DIR" ]; then
     mkdir -p "$RUN_DIR/round"
     cp "$ROUND_DIR/index.html" "$ROUND_DIR/summary.json" "$ROUND_DIR/summary.md" "$RUN_DIR/round/" 2>/dev/null || true
     cp -r "$ROUND_DIR/php-coverage" "$RUN_DIR/round/php-coverage" 2>/dev/null || true
+    cp -r "$ROUND_DIR/php-coverage-unit" "$ROUND_DIR/php-coverage-all" "$RUN_DIR/round/" 2>/dev/null || true
     cp -r "$ROUND_DIR/js-coverage" "$RUN_DIR/round/js-coverage" 2>/dev/null || true
-    cp "$ROUND_DIR/php-uncovered.txt" "$ROUND_DIR/js-uncovered.txt" "$RUN_DIR/round/" 2>/dev/null || true
+    cp "$ROUND_DIR/php-uncovered.txt" "$ROUND_DIR/js-uncovered.txt" "$ROUND_DIR/php-coverage-unit.txt" "$ROUND_DIR/php-coverage-all.txt" "$ROUND_DIR/unit-results.txt" "$RUN_DIR/round/" 2>/dev/null || true
 fi
 
 # 轮次注册目录是 8080 与覆盖率趋势的统一读取位置：
@@ -522,7 +551,8 @@ console.log(line('前端：', summary.layers.frontend));
 console.log(line('接口：', summary.layers.api));
 console.log(line('CLI ：', summary.layers.cli));
 console.log(`全量：${summary.totals.passed}/${summary.totals.total}（${summary.totals.pass_rate.toFixed(2)}%），失败 ${summary.totals.failed}，未执行 ${summary.totals.not_run}`);
-console.log(`覆盖率：PHP ${summary.coverage.php_business ? summary.coverage.php_business.percent.toFixed(2) + '%' : '—'} / JS ${summary.coverage.js ? summary.coverage.js.percent.toFixed(2) + '%' : '—'}`);
+const pct = (value) => value ? value.percent.toFixed(2) + '%' : '—';
+console.log(`覆盖率：PHP 黑盒 ${pct(summary.coverage.php_business)} / 单测 ${pct(summary.coverage.php_unit)} / 合计 ${pct(summary.coverage.php_all)} / JS ${pct(summary.coverage.js)}`);
 if (summary.page_first) {
     console.log(`页面穿透：页面用例 ${summary.page_first.frontend_cases}，API/CLI ${summary.page_first.api_cli_cases}，已关联页面 ${summary.page_first.via_page}，不可达说明 ${summary.page_first.unreachable}，未分类 ${summary.page_first.unclassified}`);
 }
@@ -573,7 +603,7 @@ if [ "$DESIGN_STRICT" = "1" ]; then
     fi
 fi
 
-if [ "$PW_STATUS" -ne 0 ] || [ "$API_STATUS" -ne 0 ] || [ "$CLI_STATUS" -ne 0 ]; then
+if [ "$PW_STATUS" -ne 0 ] || [ "$API_STATUS" -ne 0 ] || [ "$CLI_STATUS" -ne 0 ] || [ "$UNIT_STATUS" -ne 0 ]; then
     exit 1
 fi
 
