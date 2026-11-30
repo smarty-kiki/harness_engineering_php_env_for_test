@@ -165,7 +165,7 @@ awk -v enabled=",$ENABLED_COMPONENTS," '
     !skip { print }
 ' /root/.append_system_prompt.md > /tmp/append_system_prompt.md
 
-# 提示词过滤和 tmuxinator 的窗口条件渲染都从这份列表取（ERB 从 ENV 读），保证几处判断的是同一件事
+# 提示词过滤从这份列表取
 export ENABLED_COMPONENTS
 
 tmuxinator init
