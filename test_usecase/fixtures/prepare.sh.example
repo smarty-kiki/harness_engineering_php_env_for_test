@@ -1,0 +1,26 @@
+#!/bin/bash
+# 轮次准备脚本模板：复制为 fixtures/prepare.sh 后按项目修改（run-all.sh 存在即执行）。
+#
+# 建议至少覆盖两件事：
+#   1. 依赖检查：需要的可选组件（如 clickhouse）未启动时在这里启动并等待就绪；
+#   2. 状态恢复：上一轮异常中断可能留下的停止进程 / 残留状态在这里兜底恢复。
+#
+# 示例：项目使用 supervisor 的队列 worker 时，确保 worker 处于运行状态
+# （把 <program_name> 换成项目实际配置里的 program 名）：
+#
+# supervisorctl start '<program_name>:*' >/dev/null 2>&1 || true
+#
+# 示例：需要 ClickHouse 的轮次（容器以 start --enable clickhouse 启动时已就绪，
+# 若默认未启用，可在这里按需拉起并等待）：
+#
+# if ! clickhouse-client --query 'SELECT 1' >/dev/null 2>&1; then
+#     service clickhouse-server start >/dev/null 2>&1
+#     for _ in $(seq 1 30); do
+#         clickhouse-client --query 'SELECT 1' >/dev/null 2>&1 && break
+#         sleep 0.5
+#     done
+# fi
+#
+# 约定：本脚本失败时 run-all.sh 会以非 0 退出并结束本轮。
+
+exit 0

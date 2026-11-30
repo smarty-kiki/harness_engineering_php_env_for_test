@@ -14,5 +14,9 @@ fixtures/*
 !fixtures/.gitkeep
 !fixtures/rollback_probe.sh
 !fixtures/delete_row.php
+!fixtures/db_check.php
+!fixtures/prepare.sh.example
 lib/*
 !lib/.gitkeep
+!lib/case-runner.js
+!lib/case-lint.js
