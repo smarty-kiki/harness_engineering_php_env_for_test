@@ -12,7 +12,8 @@ fixtures/                   # 通用夹具
   db_check.php              # 只读查询 + 行数/字段断言，校验数据是否落库
   delete_row.php            # 通用按表/ID 物理删除，模拟底层数据丢失
   rollback_probe.sh         # 隔离数据库验证 migrate:rollback
-lib/                        # 预留通用脚本目录
+  prepare.sh.example        # 轮次准备脚本模板（服务自检 / 状态恢复）
+lib/                        # 通用脚本：case-runner.js（用例运行器）、case-lint.js（审计预检）
 tests/
   frontend/                 # 项目提供 flow.js
   api/                      # 项目提供 run.js
@@ -37,6 +38,11 @@ round-status start --name=checkout --suite-dir=/var/www/test_usecase \
 
 # 3. 执行；复用 active 轮次（NEW_ROUND=1 强制新开）
 /var/www/test_usecase/run-all.sh
+
+#    快速预检：不注册轮次、不重置覆盖率、不生成覆盖率与报告，只跑指定层并做用例审计
+/var/www/test_usecase/run-all.sh --precheck --layers=api
+
+#    其它选项：--name=<轮次名> 新建轮次时命名；--layers=a,b 只执行指定层
 
 # 4. 查看报告、覆盖率趋势与下一轮计划
 coverage-trend
@@ -145,9 +151,15 @@ export PRJ_HOME=/var/www/your-project
 
 任一层失败不中断后续层；最终通过率 = 通过用例 / 全部用例（未执行也计入分母），存在失败、未执行或审计未通过时退出码为 1。
 
+## 用例运行器与审计预检
+
+- `lib/case-runner.js`：三层用例共用的 Node 运行器（零依赖）。`createRunner({ layer, system })` 后调用 `runCase(meta, fn)`，`check(name, expected, actual)` 自动记录检查点，`db_checks` + `ctx.db(index, actual)` 自动生成 `db_verification`；接口 / CLI 缺 `via_page` 或 `unreachable_reason`、写数据缺落库校验、通过用例没有检查点时会直接报错（strict 默认开启）。用 `runner.finish(process.env.ROUND_DIR, 'api-results.json')` 写出结果。
+- `lib/case-lint.js`：读取轮次目录的三层结果，提前执行页面穿透 / 落库 / 设计元数据 / 检查点覆盖审计。`run-all.sh` 在接口、CLI 阶段结束后自动调用；`AUDIT_STRICT=1` 时审计不通过会提前结束本轮，不必等到最后生成报告。也可手动执行 `node lib/case-lint.js <round_dir> [--strict]`。
+
 ## 通用夹具
 
 - `fixtures/db_check.php --sql="select ..." [--expect-rows=N] [--expect-json='{"列":"值"}']`：只读查询数据库并断言行数 / 字段，用于页面或接口操作后的落库校验；只允许单条 `select` / `with` 查询。
+- `fixtures/prepare.sh.example`：轮次准备脚本模板，复制为 `fixtures/prepare.sh` 后按项目修改（依赖服务自检、上一轮异常中断后的状态恢复等）。
 - `fixtures/delete_row.php --table=<表名> --id=<id>`：物理删除一条数据，模拟绕过应用的数据丢失。项目如有子表 / 关联，请复制后在项目测试夹具中加级联。
 - `fixtures/rollback_probe.sh`：复制项目到临时目录、创建临时数据库，执行真实 `migrate:rollback`，验证 down SQL、migrations 批次删除和无批次时再次回滚安全退出；不触碰主项目数据库。
 

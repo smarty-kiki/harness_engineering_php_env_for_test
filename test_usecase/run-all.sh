@@ -41,10 +41,51 @@
 #     report/                发布后的 HTML 报告与覆盖率报告
 #   reports/latest           最近一轮
 #
-# 用法：./run-all.sh [playwright-run 参数...]
+# 用法：./run-all.sh [选项] [playwright-run 参数...]
+#   --name=<名称>    新建轮次时使用的名称（复用 active 轮次时不生效）
+#   --layers=a,b     只执行指定层（frontend / api / cli，逗号分隔），未选层记为 skipped
+#   --precheck       预检模式：不注册轮次、不重置覆盖率、不生成覆盖率与报告，默认只跑接口与 CLI 层
 # 例如：./run-all.sh --headed
+#       ./run-all.sh --precheck --layers=api
 
 set -u
+
+# 参数解析：--name / --layers / --precheck 由本脚本消费，其余透传给 playwright-run
+PRECHECK=0
+ROUND_NAME="round"
+LAYERS=""
+RUN_ALL_ARGS=()
+
+for arg in "$@"; do
+    case "$arg" in
+        --precheck) PRECHECK=1 ;;
+        --name=*) ROUND_NAME="${arg#--name=}" ;;
+        --layers=*) LAYERS="${arg#--layers=}" ;;
+        *) RUN_ALL_ARGS+=("$arg") ;;
+    esac
+done
+
+if [ -z "$LAYERS" ]; then
+    if [ "$PRECHECK" = "1" ]; then
+        LAYERS="api,cli"
+    else
+        LAYERS="frontend,api,cli"
+    fi
+fi
+
+for _layer in $(echo "$LAYERS" | tr ',' ' '); do
+    case "$_layer" in
+        frontend|api|cli) ;;
+        *) echo "不支持的层：$_layer（可选 frontend、api、cli）" >&2; exit 2 ;;
+    esac
+done
+
+layer_enabled() {
+    case ",$LAYERS," in
+        *",$1,"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
 SUITE=${TEST_SUITE_DIR:-$(cd "$(dirname "$0")" && pwd)}
 PROJECT=${PRJ_HOME:-}
@@ -93,7 +134,7 @@ ROUND_ENABLED=0
 ROUND_FINALIZED=0
 HB_PID=""
 
-if [ "$ROUND_TOOL" = "1" ]; then
+if [ "$ROUND_TOOL" = "1" ] && [ "$PRECHECK" != "1" ]; then
     if [ "${NEW_ROUND:-0}" != "1" ] && [ -z "${ROUND_ID:-}" ] && [ -f "$SUITE/reports/rounds/.active" ]; then
         ACTIVE_ID=$(cat "$SUITE/reports/rounds/.active" 2>/dev/null | tr -d '[:space:]')
 
@@ -111,7 +152,7 @@ if [ "$ROUND_TOOL" = "1" ]; then
         if round_cmd show --id "$ROUND_ID" >/dev/null 2>&1; then
             ROUND_STATE_ID=$ROUND_ID
         else
-            ROUND_STATE_ID=$(round_cmd start --id "$ROUND_ID" --name round --suite-dir "$SUITE" 2>/dev/null || true)
+            ROUND_STATE_ID=$(round_cmd start --id "$ROUND_ID" --name "$ROUND_NAME" --suite-dir "$SUITE" 2>/dev/null || true)
         fi
     fi
 
@@ -121,7 +162,7 @@ if [ "$ROUND_TOOL" = "1" ]; then
     fi
 
     if [ -z "$ROUND_STATE_ID" ]; then
-        ROUND_STATE_ID=$(round_cmd start --name round --suite-dir "$SUITE" 2>/dev/null || true)
+        ROUND_STATE_ID=$(round_cmd start --name "$ROUND_NAME" --suite-dir "$SUITE" 2>/dev/null || true)
     fi
 
     if [ -n "$ROUND_STATE_ID" ]; then
@@ -134,8 +175,13 @@ if [ -z "$ROUND_STATE_ID" ]; then
     ROUND_ENABLED=0
 fi
 
-ROUND_DIR="$SUITE/reports/rounds/$ROUND_STATE_ID"
-TEST_TAG=${TEST_TAG:-$ROUND_STATE_ID}
+if [ "$PRECHECK" = "1" ]; then
+    ROUND_DIR="${TMPDIR:-/tmp}/case-precheck-$ROUND_STATE_ID"
+    TEST_TAG=${TEST_TAG:-precheck-$ROUND_STATE_ID}
+else
+    ROUND_DIR="$SUITE/reports/rounds/$ROUND_STATE_ID"
+    TEST_TAG=${TEST_TAG:-$ROUND_STATE_ID}
+fi
 mkdir -p "$ROUND_DIR" "$SUITE/reports/rounds"
 
 round_update() {
@@ -206,6 +252,30 @@ round_checkpoint_counts() {
     round_update --checkpoint-total "${1:-0}" --checkpoint-tested "${2:-0}" --checkpoint-passed "${3:-0}" --checkpoint-failed "${4:-0}" --checkpoint-not-tested "${5:-0}"
 }
 
+# 用例审计预检：接口 / CLI 阶段结束后立即执行，避免等到最后报告才暴露审计问题
+lint_cases() {
+    local phase=$1
+
+    if [ ! -f "$SUITE/lib/case-lint.js" ]; then
+        return 0
+    fi
+
+    local lint_args=("$ROUND_DIR")
+
+    if [ "$AUDIT_STRICT" = "1" ]; then
+        lint_args+=(--strict)
+    fi
+
+    echo "== 用例预检审计（$phase）=="
+
+    if ! node "$SUITE/lib/case-lint.js" "${lint_args[@]}"; then
+        if [ "$AUDIT_STRICT" = "1" ]; then
+            echo "用例审计未通过（$phase），提前结束本轮；修复后重跑" >&2
+            exit 1
+        fi
+    fi
+}
+
 finalize() {
     if [ "$ROUND_ENABLED" = "1" ] && [ "$ROUND_FINALIZED" = "0" ] && [ -n "$ROUND_STATE_ID" ]; then
         round_cmd finish --id "$ROUND_STATE_ID" --failed --message "本轮执行中断" >/dev/null 2>&1 || true
@@ -244,8 +314,12 @@ if [ -f "$SUITE/fixtures/cleanup.php" ]; then
     HARNESS_COVERAGE=0 php "$SUITE/fixtures/cleanup.php" >/dev/null 2>&1 || true
 fi
 
-echo "== 重置覆盖率 =="
-coverage-reset >/dev/null 2>&1 || true
+if [ "$PRECHECK" = "1" ]; then
+    echo "== 预检模式：保留已有覆盖率数据，不执行重置 =="
+else
+    echo "== 重置覆盖率 =="
+    coverage-reset >/dev/null 2>&1 || true
+fi
 
 round_update --state seeding --message "执行造数"
 
@@ -256,9 +330,9 @@ fi
 
 PW_STATUS=0
 RUN_DIR=""
-PW_ARGS=("$@")
+PW_ARGS=("${RUN_ALL_ARGS[@]}")
 
-if [ -f "$SUITE/tests/frontend/flow.js" ]; then
+if [ -f "$SUITE/tests/frontend/flow.js" ] && layer_enabled frontend; then
     echo "== 前端 Playwright 测试 =="
 
     # 默认有头：浏览器出现在 Xvfb 上，8080 的实时画面才能看到自动化过程。
@@ -305,7 +379,7 @@ else
 fi
 
 API_STATUS=0
-if [ -f "$SUITE/tests/api/run.js" ]; then
+if [ -f "$SUITE/tests/api/run.js" ] && layer_enabled api; then
     echo "== 接口测试 =="
     round_update --state api --message "执行接口用例" --layer api --layer-state running
     ROUND_DIR="$ROUND_DIR" BASE_URL="$BASE_URL" TEST_TAG="$TEST_TAG" node "$SUITE/tests/api/run.js"
@@ -313,12 +387,14 @@ if [ -f "$SUITE/tests/api/run.js" ]; then
     echo "接口退出码：$API_STATUS"
 
     round_layer_counts api "$ROUND_DIR/api-results.json" "$([ "$API_STATUS" -eq 0 ] && echo done || echo failed)"
+
+    lint_cases "接口用例"
 else
     round_update --layer api --layer-state skipped
 fi
 
 CLI_STATUS=0
-if [ -f "$SUITE/tests/cli/run.js" ]; then
+if [ -f "$SUITE/tests/cli/run.js" ] && layer_enabled cli; then
     echo "== CLI 测试 =="
     round_update --state cli --message "执行 CLI 用例" --layer cli --layer-state running
     ROUND_DIR="$ROUND_DIR" TEST_TAG="$TEST_TAG" node "$SUITE/tests/cli/run.js"
@@ -326,11 +402,18 @@ if [ -f "$SUITE/tests/cli/run.js" ]; then
     echo "CLI 退出码：$CLI_STATUS"
 
     round_layer_counts cli "$ROUND_DIR/cli-results.json" "$([ "$CLI_STATUS" -eq 0 ] && echo done || echo failed)"
+
+    lint_cases "CLI 用例"
 else
     round_update --layer cli --layer-state skipped
 fi
 
 round_checkpoint_counts
+
+if [ "$PRECHECK" = "1" ]; then
+    echo "== 预检完成：结果在 $ROUND_DIR（未注册轮次、未生成覆盖率与报告）=="
+    exit 0
+fi
 
 echo "== 覆盖率报告 =="
 round_update --state coverage --message "统计本轮覆盖率"
