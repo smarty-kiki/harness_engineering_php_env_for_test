@@ -107,7 +107,7 @@ COPY ./shell/start.sh /bin/start
 RUN chown root:root /bin/start && \
     chmod +x /bin/start
 
-# 黑盒覆盖率工具：采集器 + 汇总/重置命令。
+# PHP 覆盖率工具（黑盒 / 单测）：采集器 + 汇总/重置命令。
 # 采集器由 start.sh 写入 PHP 的 auto_prepend_file，覆盖 FPM、CLI 与队列 worker。
 RUN mkdir -p /usr/local/lib/harness/coverage /usr/local/share/harness/coverage/reports /var/log/harness-coverage/playwright/runs /var/log/harness-coverage/php-report /var/log/harness-coverage/rounds && \
     chmod 0777 /var/log/harness-coverage /var/log/harness-coverage/playwright /var/log/harness-coverage/playwright/runs /var/log/harness-coverage/php-report /var/log/harness-coverage/rounds

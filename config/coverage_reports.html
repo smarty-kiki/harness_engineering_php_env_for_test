@@ -132,6 +132,7 @@
     <h1>覆盖率报告</h1>
     <nav>
         <a href="/">实时画面</a>
+        <a href="/rounds/">轮次报告</a>
         <a href="/artifacts/">运行产物</a>
         <a href="/trace/" target="_blank" rel="noopener">Trace Viewer</a>
     </nav>
@@ -144,7 +145,7 @@
 
 <div class="hint">
     前端报告随每次 <code>playwright-run</code> 更新；后端报告需在容器内执行 <code>coverage-report --html</code> 发布。
-    两者统计口径不同，不能相加。
+    单测 / 合计覆盖率快照与「单元用例 N/N」计数见各轮次报告。三者统计口径不同，不能相加。
 </div>
 
 <main>

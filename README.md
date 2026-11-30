@@ -14,7 +14,7 @@
 - kafka（可选组件：broker 默认不启动，启动命令末尾加 `--enable kafka` 才启动；php 的 rdkafka 扩展与 kcat 命令行已装好，装了不影响不用 kafka 的项目）
 - php8.4-fpm
 - phpunit
-- pcov（黑盒测试代码覆盖率）
+- pcov（PHP 覆盖率采集：黑盒 + 单测）
 - inotify-tools
 - supervisor
 - wget
@@ -118,9 +118,11 @@ sudo docker run --rm -ti \
 
 > 前端测试栈常驻的 Xvfb/x11vnc/websockify 占用很小；真正跑 `playwright-run` 时会再启动一个 Chromium（数百 MB）。2C4G 机器上建议串行跑前端测试，不要和其他压测同时进行。
 
-### 黑盒测试代码覆盖率（PCOV）
+### PHP 覆盖率（PCOV：黑盒与单测）
 
-环境默认开启 PCOV 覆盖率采集，**不要求项目使用 PHPUnit**。测试时通过页面、接口、CLI 命令、队列 worker 等正常入口触发代码，覆盖数据会自动汇总。Claude 的完整使用指南见 `coverage/README.md`（镜像内路径 `/usr/local/share/harness/coverage/README.md`）。
+环境默认开启 PCOV 覆盖率采集。黑盒覆盖率**不要求项目使用 PHPUnit**：通过页面、接口、CLI 命令、队列 worker 等正常入口触发代码，覆盖数据会自动汇总。项目若自带 PHPUnit 单测（根目录 `phpunit.xml` 或 `tests/unit/`），`run-all.sh` 会自动执行并单独统计单测覆盖率，另外给出黑盒 + 单测的合计口径；单测计数在 8080 卡片与轮次报告里单独展示，不并入黑盒全量通过率。
+
+Claude 的完整使用指南见 `coverage/README.md`（镜像内路径 `/usr/local/share/harness/coverage/README.md`）。
 
 采集链路：
 
@@ -138,8 +140,12 @@ coverage-reset
 
 # 通过页面 / curl / bash / 队列触发业务代码……
 
-# 查看总覆盖率
+# 查看总覆盖率（默认黑盒口径）
 coverage-report
+
+# 单测口径 / 黑盒 + 单测合计口径
+coverage-report --source=unit
+coverage-report --source=all
 
 # 列出未覆盖行
 coverage-report --show-uncovered
@@ -157,7 +163,8 @@ coverage-report --html
 说明与边界：
 
 - `coverage-report --html` 省略目录时，报告发布到 `/var/log/harness-coverage/php-report/`，由 8080 的 `/php-coverage/` 提供浏览；报告是执行命令时的快照，测试后重新执行即可刷新
-- `coverage-report` 默认统计项目根目录下全部 PHP 文件（自动排除 `vendor/`、`node_modules/`、`.git/`、`tests/`、`test/`、`frame/`、`project/`）；`frame/` 是 php-vibe-coding-frame 的框架核心，`project/` 是部署/环境配置，均不参与项目代码覆盖率统计。做完整回归时不要再传 `--include`，只有聚焦某次测试时才用它缩小范围
+- `coverage-report` 默认统计项目根目录下全部 PHP 文件（自动排除 `vendor/`、`node_modules/`、`.git/`、`tests/`、`test/`、`frame/`、`project/` 与容器构建项目目录）；`frame/` 是 php-vibe-coding-frame 的框架核心，`project/` 是部署/环境配置，均不参与项目代码覆盖率统计。做完整回归时不要再传 `--include`，只有聚焦某次测试时才用它缩小范围
+- 单测事件按 `HARNESS_COVERAGE_SOURCE=unit` 单独标记，`--source=unit` 只看单测，`--source=all` 合并黑盒与单测（同一行只算一次）；单测 / 合计的 HTML 报告在各轮次报告里，`/php-coverage/` 快照只发布黑盒口径
 - 使用 Blade 的项目，`view/` 下的源模板由编译后的代码执行，通常显示 0% 行覆盖；看业务代码覆盖率时可加 `--exclude view`
 - `coverage-reset` 只清除已落盘的采集事件；正在运行的长驻进程在下一次 flush 后重新产生数据，重置后继续测试即可从头累计
 - 重置瞬间正在执行的长驻进程可能带入不到一个 flush 周期（约 2 秒）的旧数据；FPM 长连接（如 SSE）在请求结束时才落盘
@@ -210,14 +217,14 @@ module.exports = async function ({ page, baseUrl, step, screenshot }) {
 
 | 地址 | 内容 |
 |------|------|
-| `http://127.0.0.1:8080/` | 观测台：实时画面 + 测试轮次（写用例阶段即出现，执行中每 3 秒刷新；含分层进度、审计、覆盖率、Trace 与报告） |
+| `http://127.0.0.1:8080/` | 观测台：实时画面 + 测试轮次（写用例阶段即出现，执行中每 3 秒刷新；含分层进度、PHP 黑盒 / 单测 / 合计与 JS 覆盖率、「单元用例 N/N」计数、审计、Trace 与报告） |
 | `http://127.0.0.1:8080/live` | 只读实时画面（noVNC，不可接管） |
 | `http://127.0.0.1:8080/rounds/` | 轮次归档：`status.json`、`summary.json`、`report/`、下一轮计划 |
 | `http://127.0.0.1:8080/rounds-json/` | 轮次目录 JSON，观测台用来发现新轮次 |
 | `http://127.0.0.1:8080/artifacts/` | Playwright 产物列表，`latest/` 指向最近一次运行 |
 | `http://127.0.0.1:8080/js-coverage/` | 最近一次运行的前端（JS / V8）HTML 覆盖率报告；整轮合并结果在轮次报告里 |
-| `http://127.0.0.1:8080/php-coverage/` | 后端（PHP）HTML 覆盖率报告快照 |
-| `http://127.0.0.1:8080/reports/` | 覆盖率快照总览，同一页切换前端 / 后端报告 |
+| `http://127.0.0.1:8080/php-coverage/` | 后端（PHP）HTML 覆盖率快照（黑盒口径；单测 / 合计 HTML 在各轮次报告里） |
+| `http://127.0.0.1:8080/reports/` | 覆盖率快照总览，同一页切换前端 / 后端报告；单测与合计见轮次报告 |
 | `http://127.0.0.1:8080/trace/` | 最近一次运行的 Trace Viewer |
 
 注意：
@@ -226,7 +233,7 @@ module.exports = async function ({ page, baseUrl, step, screenshot }) {
 - live view 是只读的（x11vnc `-viewonly`），由 supervisor 常驻，容器启动即可用，无需手动启动；它只显示**有头**浏览器，`--headless` 运行或当前没有浏览器时会看到黑屏。`run-all.sh` 默认有头，便于观察自动化过程
 - Trace Viewer 在每次 `playwright-run` 后启动并指向本次 trace；容器刚启动、还没跑过测试时 `/trace` 不可用。托管入口始终显示最近一次运行，回看历史请到 `/artifacts/runs/<id>/` 下载 `trace.zip`，本地用 `npx playwright show-trace trace.zip` 打开
 - 同一时间只允许一个 `playwright-run`（共用一块 Xvfb 屏幕和 trace viewer），并发运行会直接报错退出
-- 覆盖率按整轮统计：PHP 含本轮全部页面 / API / CLI / 队列执行，累计到下一次 `coverage-reset`；JS 含本轮全部页面流程，用 `frontend-coverage-report --round <轮次>` 合并。单次运行报告只用于调试，轮次报告与迭代判断使用合并结果
+- 覆盖率按整轮统计：PHP 分黑盒（本轮全部页面 / API / CLI / 队列执行）、单测（本轮 PHPUnit）与合计三个口径，累计到下一次 `coverage-reset`；JS 含本轮全部页面流程，用 `frontend-coverage-report --round <轮次>` 合并。单次运行报告只用于调试，轮次报告与迭代判断使用合并结果
 - 后端覆盖率 HTML 不会随请求自动刷新：在容器内执行 `coverage-report --html` 后，`/php-coverage/` 与 `/reports/` 才会显示最新快照
 - 运行记录不会自动清理，`runs/` 会持续累积；不需要的历史目录可以手动删除
 - 流程脚本要跨容器重建保留，请放在挂载进容器的项目目录（如 `tests/e2e/`）；放 `/tmp` 的脚本会随容器删除
@@ -241,7 +248,7 @@ module.exports = async function ({ page, baseUrl, step, screenshot }) {
 round-status start --name=checkout --suite-dir=/var/www/test_usecase \
     --plan=/var/www/test_usecase/reports/rounds/<上一轮>/next-round-plan.md
 
-# 写 tests/ 下的页面 / 接口 / CLI 用例，然后一条命令执行整轮
+# 写 tests/ 下的页面 / 接口 / CLI 用例（项目有单测则放 tests/unit/），然后一条命令执行整轮
 /var/www/test_usecase/run-all.sh
 
 # 查看趋势并生成下一轮计划
@@ -253,9 +260,9 @@ coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-p
 
 - **页面优先**：同一行为先写页面用例；接口 / CLI 只补页面不可达分支，并用 `via_page` 或 `unreachable_reason` 说明来源。
 - **写数据必查库**：新增 / 修改 / 删除 / 状态流转以及应被拒绝的写入，操作后都要查询数据库确认；用例写 `mutates_data: true` 与非空 `db_verification`。可用 `/var/www/test_usecase/fixtures/db_check.php`。
-- **覆盖率整轮统计**：报告里的 PHP 覆盖本轮全部入口，JS 合并本轮全部 Playwright 流程，不能前端只算页面测试、后端只算接口 / CLI。
+- **覆盖率整轮统计**：报告里的 PHP 分黑盒（本轮全部入口）、单测（本轮 PHPUnit）与合计三个口径，JS 合并本轮全部 Playwright 流程，不能前端只算页面测试、后端只算接口 / CLI。
 
-`run-all.sh` 默认开启两项审计（`AUDIT_STRICT=1`），审计不通过或存在失败 / 未执行用例时退出码为 1。每轮结束按报告中的未覆盖行和 `coverage-trend` 补下一轮，页面可达的优先补页面流程；连续 2 轮 PHP 业务口径与 JS 增量都小于 0.5 个百分点，或未覆盖行已没有可通过现有入口触达的代码时停止。
+`run-all.sh` 默认开启页面穿透、落库校验、设计元数据与检查点四项审计（`AUDIT_STRICT=1`），审计不通过或存在失败 / 未执行用例时退出码为 1。每轮结束按报告中的未覆盖行和 `coverage-trend` 补下一轮，页面可达的优先补页面流程；连续 2 轮 PHP 黑盒口径与 JS 增量都小于 0.5 个百分点，或未覆盖行已没有可通过现有入口触达的代码时停止；单测与合计的增量在轮次报告里单独查看。
 
 要点：
 
