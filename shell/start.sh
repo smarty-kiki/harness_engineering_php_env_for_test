@@ -168,6 +168,6 @@ awk -v enabled=",$ENABLED_COMPONENTS," '
 # 提示词过滤从这份列表取
 export ENABLED_COMPONENTS
 
-socat TCP-LISTEN:3425,fork,reuseaddr TCP:host.docker.internal:3425 &
+socat TCP-LISTEN:3425,fork,reuseaddr TCP:host.docker.internal:3425 >>/tmp/socat-3425.log 2>&1 &
 
 tmuxinator init
