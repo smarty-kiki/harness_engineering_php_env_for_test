@@ -152,9 +152,17 @@ then
     /bin/bash $AFTER_START_SHELL
 fi
 
+# 提示词里用 ${HTTP_PORT} 占位宿主机映射 nginx 80 的端口（run 脚本通过 -e HTTP_PORT=... 传入），
+# 这里替换成实际值：容器内访问自己始终是 80，容器外浏览器（cda）走宿主机的映射端口。
+# 没传或不是数字时按默认 80 处理，避免提示词里出现非法地址
+HTTP_PORT=${HTTP_PORT:-80}
+case $HTTP_PORT in
+    ''|*[!0-9]*) HTTP_PORT=80 ;;
+esac
+
 # 给 claude 的系统提示词要跟着启用的组件走：可选组件的内容在提示词里用 <!-- 组件名 --> ... <!-- /组件名 --> 包着，
 # 这里把未启用组件的整块剔除，否则 claude 会去连不存在的服务、查不更新的日志
-awk -v enabled=",$ENABLED_COMPONENTS," '
+awk -v enabled=",$ENABLED_COMPONENTS," -v http_port="$HTTP_PORT" '
     BEGIN { n = split(enabled, list, ",") }
     /^<!-- \// { skip = 0; next }
     /^<!-- / {
@@ -162,7 +170,7 @@ awk -v enabled=",$ENABLED_COMPONENTS," '
         for (i = 1; i <= n; i++) if (list[i] == $2) skip = 0
         next
     }
-    !skip { print }
+    !skip { gsub(/\$\{HTTP_PORT\}/, http_port); print }
 ' /root/.append_system_prompt.md > /tmp/append_system_prompt.md
 
 # 提示词过滤从这份列表取

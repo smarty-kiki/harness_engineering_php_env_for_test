@@ -98,6 +98,7 @@ sudo docker run --rm -ti \
 | `-v {CODE_PATH}:/var/www/{PROJECT_NAME}` | 将项目代码目录挂载进容器 |
 | `-e PRJ_HOME` | 项目在容器内的根目录路径 |
 | `-e TIMEZONE` | 容器时区，默认 `Asia/Shanghai` |
+| `-e HTTP_PORT` | 宿主机映射容器 nginx 80 端口的端口，默认 80。claude 的提示词里，容器外浏览器（cda）访问项目会用它拼地址；容器内自己请求自己始终用 80 |
 | `-e BEFORE_START_SHELL` | （可选）容器启动、服务进程启动前执行的初始化脚本，如准备目录、权限、服务启动前依赖的配置文件等 |
 | `-e AFTER_START_SHELL` | （可选）容器启动后执行的初始化脚本，如建表、导入测试数据等 |
 | `start --enable <组件名>` | 跟在启动命令末尾的 `start` 后面，启动默认不启动的可选组件，当前支持 `clickhouse` 与 `kafka`，如 `start --enable kafka`（可逗号分隔多个，如 `--enable clickhouse,kafka`） |
